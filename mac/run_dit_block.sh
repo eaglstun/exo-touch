@@ -7,8 +7,8 @@ STEM="${1:?usage: mac/run_dit_block.sh <path/to/block0 (without .safetensors)>}"
 NAME="$(basename "$STEM")"
 for suffix in safetensors json; do
   xcrun devicectl device copy to --device "$DEVICE" --domain-type appDataContainer \
-    --domain-identifier "${SPIKE_BUNDLE_ID:-com.eaglstun.ExoIPadSpike}" --source "$STEM.$suffix" \
+    --domain-identifier "${SPIKE_BUNDLE_ID:-com.eaglstun.ExoTouch}" --source "$STEM.$suffix" \
     --destination "Documents/$NAME.$suffix" > /dev/null
 done
 xcrun devicectl device process launch --device "$DEVICE" --terminate-existing --console \
-  --environment-variables "{\"SPIKE_MODE\":\"ditblock\",\"SPIKE_BLOCK\":\"$NAME\"}" "${SPIKE_BUNDLE_ID:-com.eaglstun.ExoIPadSpike}"
+  --environment-variables "{\"SPIKE_MODE\":\"ditblock\",\"SPIKE_BLOCK\":\"$NAME\"}" "${SPIKE_BUNDLE_ID:-com.eaglstun.ExoTouch}"

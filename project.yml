@@ -1,4 +1,4 @@
-name: ExoIPadSpike
+name: ExoTouch
 options:
   bundleIdPrefix: com.eaglstun
   deploymentTarget:
@@ -9,12 +9,12 @@ packages:
     # rank) plus patches/mlx-swift-0.33.0-sdpa-lse.patch; mac/vendor_mlx_swift.sh fetches and patches it
     path: Vendor/mlx-swift
 targets:
-  ExoIPadSpike:
+  ExoTouch:
     type: application
     platform: iOS
     sources: [Sources]
     entitlements:
-      path: ExoIPadSpike.entitlements
+      path: ExoTouch.entitlements
       properties:
         # Lets iPadOS give this app more memory before it ends it (the default limit leaves
         # about a third of a 16 GB iPad): a stage holds a model's layers and their KV caches
@@ -29,9 +29,11 @@ targets:
         # Your Apple Developer team: xcodebuild ... DEVELOPMENT_TEAM=<team id>
         DEVELOPMENT_TEAM: ""
         CODE_SIGN_STYLE: Automatic
-        PRODUCT_BUNDLE_IDENTIFIER: com.eaglstun.ExoIPadSpike
-        TARGETED_DEVICE_FAMILY: "2"
+        PRODUCT_BUNDLE_IDENTIFIER: com.eaglstun.ExoTouch
+        TARGETED_DEVICE_FAMILY: "1,2"
         GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: exo touch
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         INFOPLIST_KEY_NSLocalNetworkUsageDescription: Joins an MLX ring with your Mac to test distributed inference.
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
         INFOPLIST_KEY_UILaunchScreen_Generation: YES

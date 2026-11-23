@@ -21,7 +21,7 @@ ENVIRONMENT=$(printf '{"SPIKE_RANK":"1","SPIKE_HOSTFILE_JSON":%s}' \
 
 # The iPad streams its stdout here; the Mac rank runs alongside it
 xcrun devicectl device process launch --device "$DEVICE" --terminate-existing --console \
-  --environment-variables "$ENVIRONMENT" "${SPIKE_BUNDLE_ID:-com.eaglstun.ExoIPadSpike}" &
+  --environment-variables "$ENVIRONMENT" "${SPIKE_BUNDLE_ID:-com.eaglstun.ExoTouch}" &
 IPAD_PID=$!
 sleep 3
 MLX_HOSTFILE="$HOSTFILE" MLX_RANK=0 "$PYTHON" mac/mac_rank.py

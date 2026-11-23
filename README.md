@@ -8,15 +8,15 @@ Yes. mlx-swift 0.33.0 pins MLX v0.32.4, the same commit exo runs, so both ranks 
     mac/vendor_mlx_swift.sh    # once: patched mlx-swift 0.33.0 into Vendor/ (see "The patched MLX" below)
     xcodegen generate
     export SPIKE_DEVICE=<ipad udid>    # xcrun devicectl list devices; every mac/*.sh script reads it
-    xcodebuild -project ExoIPadSpike.xcodeproj -scheme ExoIPadSpike -configuration Release \
+    xcodebuild -project ExoTouch.xcodeproj -scheme ExoTouch -configuration Release \
       -destination "id=$SPIKE_DEVICE" -derivedDataPath build -allowProvisioningUpdates build \
       DEVELOPMENT_TEAM=<your team id>
-    xcrun devicectl device install app --device "$SPIKE_DEVICE" build/Build/Products/Release-iphoneos/ExoIPadSpike.app
+    xcrun devicectl device install app --device "$SPIKE_DEVICE" build/Build/Products/Release-iphoneos/ExoTouch.app
 
 Signing needs your own Apple Developer team ID (Xcode > Settings > Accounts, or the Membership
 page at developer.apple.com). A bundle ID is unique to one team, so on any team but the
-original also add `PRODUCT_BUNDLE_IDENTIFIER=<your.prefix>.ExoIPadSpike` to the xcodebuild line,
-and `export SPIKE_BUNDLE_ID=<your.prefix>.ExoIPadSpike` for the `mac/*.sh` scripts.
+original also add `PRODUCT_BUNDLE_IDENTIFIER=<your.prefix>.ExoTouch` to the xcodebuild line,
+and `export SPIKE_BUNDLE_ID=<your.prefix>.ExoTouch` for the `mac/*.sh` scripts.
 
 On the first run, iOS asks for Local Network access. Until you tap Allow, the ring fails with
 `Couldn't connect (error: 60)`.
@@ -82,7 +82,7 @@ The Mac runs the embedding, layers 0-7 and sampling. The iPad runs layers 8-15 (
 
     ../exo/.venv/bin/python mac/make_shard.py 8 build/ipad_shard.safetensors
     xcrun devicectl device copy to --device <udid> --domain-type appDataContainer \
-      --domain-identifier com.eaglstun.ExoIPadSpike \
+      --domain-identifier com.eaglstun.ExoTouch \
       --source build/ipad_shard.safetensors --destination Documents/ipad_shard.safetensors
     mac/run_llama.sh
 
