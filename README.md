@@ -336,5 +336,12 @@ iPad on a different MLX can't talk to the rest of the ring.
 2. Apply the patch to the new copy and fix any rejects by hand.
 3. Save it as `patches/mlx-swift-<version>-sdpa-lse.patch` and update the script.
 
+☞ **0.33.1 is ready and waiting.** `patches/mlx-swift-0.33.1-sdpa-lse.patch` is already
+ported (MLX v0.32.5 added a `window_size` argument, so two hunks were redone by hand), and
+`SPIKE_MODE=lsecheck` passes on it. Switch the script to it once exo moves to MLX v0.32.5.
+That release also fixes the M5's `attention_nax_dsplit` compile failure (MLX #4903):
+`mac/run_nax_check.sh` fails 4 of 6 cases on 0.33.0 and passes all 6 on 0.33.1. Once
+you've moved, the head_dim-256 workaround in `LlamaShard.attend` can go.
+
 If upstream MLX ever exposes the log-sum-exp itself, drop the patch and point
 `project.yml` back at the GitHub package (`url:` and `exactVersion:`). A happy day.
