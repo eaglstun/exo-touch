@@ -58,7 +58,7 @@ struct ContentView: View {
         .onAppear {
             // Launched from the Mac with SPIKE_RANK and SPIKE_HOSTFILE_JSON: run at once
             let environment = ProcessInfo.processInfo.environment
-            if environment["SPIKE_HOSTFILE_JSON"] != nil || ["stage", "dit", "ditblock", "split", "lsecheck"].contains(environment["SPIKE_MODE"]) {
+            if environment["SPIKE_HOSTFILE_JSON"] != nil || ["stage", "dit", "ditblock", "split", "lsecheck", "naxcheck"].contains(environment["SPIKE_MODE"]) {
                 start()
             }
         }
@@ -110,6 +110,17 @@ struct ContentView: View {
             let log = self.log
             Task.detached {
                 LSECheck.run { line in Task { @MainActor in log.add(line) } }
+                Task { @MainActor in log.running = false }
+            }
+            return
+        }
+        if environment["SPIKE_MODE"] == "naxcheck" {
+            // MLX's fused attention at head_dim 256 on this GPU (attention_nax_dsplit), against float32
+            log.running = true
+            let log = self.log
+            let only = Int(environment["NAX_CASE"] ?? "")
+            Task.detached {
+                NAXCheck.run(only: only) { line in Task { @MainActor in log.add(line) } }
                 Task { @MainActor in log.running = false }
             }
             return
