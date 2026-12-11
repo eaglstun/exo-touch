@@ -164,7 +164,12 @@ enum RemoteStageServer {
         guard bound == 0, listen(listener, 8) == 0 else {
             throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno))
         }
-        log("stage listening on port \(port)")
+        // A prefill frees gigabytes of intermediates into MLX's buffer cache, and iOS counts the
+        // cache against this app: on a 12 GB iPhone, a ~1,600-token Nemotron-9B prefill beside the
+        // last one's cached buffers ran past the app's limit. Decode reuses far less than this
+        let cacheLimit = Int(ProcessInfo.processInfo.environment["STAGE_CACHE_LIMIT_MB"] ?? "") ?? 512
+        Memory.cacheLimit = cacheLimit * 1_000_000
+        log("stage listening on port \(port); MLX cache limit \(cacheLimit) MB")
         Stats.update {
             $0.mode = "exo remote stage"
             $0.port = port
@@ -180,6 +185,9 @@ enum RemoteStageServer {
                 let started = Date()
                 let (forwards, handles) = serveConnection(connection, peer: peer, log: log)
                 close(connection)
+                // The node's layers and caches are gone, but MLX keeps their buffers for reuse and
+                // iOS counts them against this app: on a 12 GB iPhone a few sessions' worth ends it
+                Memory.clearCache()
                 // A memory poll says hello and goes: log only connections that did something
                 if forwards > 0 || handles > 0 {
                     Stats.update {
@@ -316,6 +324,8 @@ enum RemoteStageServer {
                         caches.removeAll()
                         layers = []
                         arriving = [:]
+                        // Hand the old layers' buffers back before the new ones arrive
+                        Memory.clearCache()
                         expectedLayers = frame.layerCount
                         loadStarted = Date()
                         let configDictionary = json as? [String: Any] ?? [:]
@@ -367,9 +377,10 @@ enum RemoteStageServer {
                         }
                         stateBytes = layers.filter(\.isLinear).count * perLinearLayer
                         log(String(
-                            format: "loaded %d layers in %.2fs; %.0f MB left to this app",
+                            format: "loaded %d layers in %.2fs; %.0f MB left to this app (MLX %.0f MB active, %.0f MB cached)",
                             layers.count, Date().timeIntervalSince(loadStarted),
-                            Double(os_proc_available_memory()) / 1e6))
+                            Double(os_proc_available_memory()) / 1e6,
+                            Double(Memory.activeMemory) / 1e6, Double(Memory.cacheMemory) / 1e6))
                     }
                     Stats.update {
                         $0.layersLoaded = received

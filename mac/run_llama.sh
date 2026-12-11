@@ -22,7 +22,7 @@ MLX_HOSTFILE="$HOSTFILE" MLX_RANK=0 "$PYTHON" mac/llama_split.py &
 MAC_PID=$!
 sleep 2
 xcrun devicectl device process launch --device "$DEVICE" --terminate-existing --console \
-  --environment-variables "$ENVIRONMENT" "${SPIKE_BUNDLE_ID:-com.eaglstun.ExoIPadSpike}" &
+  --environment-variables "$ENVIRONMENT" "${SPIKE_BUNDLE_ID:-com.eaglstun.ExoTouch}" &
 IPAD_PID=$!
 wait "$MAC_PID"
 wait "$IPAD_PID" || true

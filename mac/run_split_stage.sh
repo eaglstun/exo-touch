@@ -4,4 +4,4 @@
 set -euo pipefail
 DEVICE="${SPIKE_DEVICE:?set SPIKE_DEVICE to the iPad UDID from xcrun devicectl list devices}"
 xcrun devicectl device process launch --device "$DEVICE" --terminate-existing --console \
-  --environment-variables '{"SPIKE_MODE":"split"}' "${SPIKE_BUNDLE_ID:-com.eaglstun.ExoIPadSpike}"
+  --environment-variables '{"SPIKE_MODE":"split"}' "${SPIKE_BUNDLE_ID:-com.eaglstun.ExoTouch}"
