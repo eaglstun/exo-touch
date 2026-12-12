@@ -58,7 +58,7 @@ struct ContentView: View {
         .onAppear {
             // Launched from the Mac with SPIKE_RANK and SPIKE_HOSTFILE_JSON: run at once
             let environment = ProcessInfo.processInfo.environment
-            if environment["SPIKE_HOSTFILE_JSON"] != nil || ["stage", "dit", "wanblock", "ditblock", "split", "lsecheck", "naxcheck"].contains(environment["SPIKE_MODE"]) {
+            if environment["SPIKE_HOSTFILE_JSON"] != nil || ["stage", "dit", "wanblock", "wansplit", "ditblock", "split", "lsecheck", "naxcheck"].contains(environment["SPIKE_MODE"]) {
                 start()
             }
         }
@@ -87,6 +87,24 @@ struct ContentView: View {
         let environment = ProcessInfo.processInfo.environment
         if environment["SPIKE_MODE"] == "stage" {
             startStage(port: UInt16(environment["SPIKE_PORT"] ?? "") ?? 5560)
+            return
+        }
+        if environment["SPIKE_MODE"] == "wansplit" {
+            // A share of ComfyUI's Wan 2.1 DiT tokens, in step with the Mac (comfyui/, "Wan iPad Split")
+            log.running = true
+            let log = self.log
+            let port = UInt16(environment["SPIKE_PORT"] ?? "") ?? WanSplit.defaultPort
+            Task.detached {
+                let line: @Sendable (String) -> Void = { line in Task { @MainActor in log.add(line) } }
+                do {
+                    try SplitStage.serve(port: port, mode: "ComfyUI Wan token split", log: line) {
+                        try WanSplit.Session(connection: $0, log: line).run()
+                    }
+                } catch {
+                    line("FAILED: \(error)")
+                }
+                Task { @MainActor in log.running = false }
+            }
             return
         }
         if environment["SPIKE_MODE"] == "split" {

@@ -72,7 +72,9 @@ enum SplitStage {
         }
     }
 
-    static func serve(port: UInt16, log: @escaping @Sendable (String) -> Void) throws {
+    /// Accepts one Mac at a time and runs `session` on each connection (LingBot's by default)
+    static func serve(port: UInt16, mode: String = "LingBot token split", log: @escaping @Sendable (String) -> Void,
+                      session: ((Int32) throws -> Void)? = nil) throws {
         let listener = socket(AF_INET, SOCK_STREAM, 0)
         var yes: Int32 = 1
         setsockopt(listener, SOL_SOCKET, SO_REUSEADDR, &yes, socklen_t(MemoryLayout<Int32>.size))
@@ -87,9 +89,9 @@ enum SplitStage {
             }
         }
         guard bound == 0, listen(listener, 1) == 0 else { throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno)) }
-        log("split stage listening on port \(port)")
+        log("split stage (\(mode)) listening on port \(port)")
         Stats.update {
-            $0.mode = "LingBot token split"
+            $0.mode = mode
             $0.port = port
             $0.keepWarm = keepsWarm
         }
@@ -109,7 +111,7 @@ enum SplitStage {
                 }
             }
             do {
-                try Session(connection: connection, log: log).run()
+                if let session { try session(connection) } else { try Session(connection: connection, log: log).run() }
             } catch is RemoteStageServer.ConnectionClosed {
                 log("Mac disconnected")
             } catch {
