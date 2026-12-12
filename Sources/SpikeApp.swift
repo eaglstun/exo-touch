@@ -58,7 +58,7 @@ struct ContentView: View {
         .onAppear {
             // Launched from the Mac with SPIKE_RANK and SPIKE_HOSTFILE_JSON: run at once
             let environment = ProcessInfo.processInfo.environment
-            if environment["SPIKE_HOSTFILE_JSON"] != nil || ["stage", "dit", "ditblock", "split", "lsecheck", "naxcheck"].contains(environment["SPIKE_MODE"]) {
+            if environment["SPIKE_HOSTFILE_JSON"] != nil || ["stage", "dit", "wanblock", "ditblock", "split", "lsecheck", "naxcheck"].contains(environment["SPIKE_MODE"]) {
                 start()
             }
         }
@@ -136,6 +136,17 @@ struct ContentView: View {
                 } catch {
                     Task { @MainActor in log.add("FAILED: \(error)") }
                 }
+                Task { @MainActor in log.running = false }
+            }
+            return
+        }
+        if environment["SPIKE_MODE"] == "wanblock" {
+            // ComfyUI's Wan 2.1 1.3B block shapes on this GPU, then a sustained run (no ring)
+            log.running = true
+            let log = self.log
+            let seconds = Double(environment["SPIKE_SUSTAIN"] ?? "120") ?? 120
+            Task.detached {
+                WanBlockBench.run(sustainSeconds: seconds) { line in Task { @MainActor in log.add(line) } }
                 Task { @MainActor in log.running = false }
             }
             return
