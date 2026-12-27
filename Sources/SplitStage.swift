@@ -392,8 +392,6 @@ enum SplitStage {
         var post: (([MLXArray]) -> [MLXArray])!
         var rotate: (([MLXArray]) -> [MLXArray])!
         var attend: (([MLXArray]) -> [MLXArray])!
-        var attendLSE: (([MLXArray]) -> [MLXArray])!
-        var merge: (([MLXArray]) -> [MLXArray])!
         var quantize: (([MLXArray]) -> [MLXArray])!
         var dequantize: (([MLXArray]) -> [MLXArray])!
 
@@ -424,13 +422,6 @@ enum SplitStage {
                     scale: scale, mask: nil
                 ).transposed(0, 2, 1, 3)
             }
-            // Attention over one part of the keys, with each row's log-sum-exp for merging: [1, L, H, D], [1, L, H, 1]
-            func attentionLSE(_ q: MLXArray, _ k: MLXArray, _ v: MLXArray) -> [MLXArray] {
-                let (out, lse) = MLXFast.scaledDotProductAttentionWithLSE(
-                    queries: q.transposed(0, 2, 1, 3), keys: k.transposed(0, 2, 1, 3), values: v.transposed(0, 2, 1, 3),
-                    scale: scale)
-                return [out.transposed(0, 2, 1, 3), lse.transposed(0, 2, 1, 3)]
-            }
             func modulation(_ m: MLXArray, _ timeE0: MLXArray) -> [MLXArray] {
                 split(m.expandedDimensions(axis: 0) + timeE0, parts: 6, axis: 2).map { $0.squeezed(axis: 2) }
             }
@@ -447,16 +438,8 @@ enum SplitStage {
             }
             // [canonical key, rope rows] -> [physical key]
             rotate = compile { a in [ropeReal(a[0], a[1])] }
-            // [query, keys, values] -> [attended]; with LSE -> [attended, log-sum-exp]
+            // [query, keys, values] -> [attended]
             attend = compile { a in [attention(a[0], a[1], a[2])] }
-            attendLSE = compile { a in attentionLSE(a[0], a[1], a[2]) }
-            // [out A, lse A, out B, lse B] -> [attention over A and B]: each part weighted by its share of
-            // the softmax denominator
-            merge = compile { a in
-                let lse = logAddExp(a[1], a[3])
-                return [(a[0].asType(.float32) * exp(a[1] - lse) + a[2].asType(.float32) * exp(a[3] - lse))
-                    .asType(a[0].dtype)]
-            }
             // 8-bit K/V for the wire (fastframes' ipad.quantize): each token and head's values as int8 with one
             // FP32 scale (absmax / 127). [key, value] -> [k int8, k scale, v int8, v scale]
             quantize = compile { a in
@@ -496,10 +479,7 @@ enum SplitStage {
             // Diagnostics (mac/split_fake_mac.py): "solo" takes one K/V frame from the Mac and uses it in
             // every block, sending nothing: the pass's GPU work with no traffic or copies beside it
             let solo = message.meta["solo"] as? Bool ?? false
-            // The Mac's choice: attend over the cache's older rows while the K/V are in flight, then over this
-            // chunk's rows, and merge the two (the first chunk has no older rows; an older Mac doesn't ask)
-            let overlap = (message.meta["overlap"] as? Bool ?? false) && rows > 0
-            // The Mac's choice too: this side's K/V cross the link as 8-bit (an older Mac doesn't ask)
+            // The Mac's choice: this side's K/V cross the link as 8-bit (an older Mac doesn't ask)
             let kv8 = (message.meta["kv_bits"] as? Int ?? 16) == 8
             var soloKV: Message?
             // An idle GPU clocks down within milliseconds (RemoteStageServer); keep it busy while waiting
@@ -519,9 +499,6 @@ enum SplitStage {
                 let outgoing = kv8 ? quantize([qkv[1], qkv[2]]) : [qkv[1], qkv[2]]
                 eval(qkv + outgoing)
                 phase[0] += now() - t
-                // Queued now, it runs while the K/V are encoded, sent and the Mac's are in flight
-                let older = overlap ? attendLSE([qkv[0], cacheK[i][0..., ..<rows], cacheV[i][0..., ..<rows]]) : []
-                if overlap { asyncEval(older) }
                 if !solo {
                     send(encode(op: "kv", layer: i, arrays: kv8
                         ? [("k", outgoing[0]), ("k_scale", outgoing[1]), ("v", outgoing[2]), ("v_scale", outgoing[3])]
@@ -534,8 +511,7 @@ enum SplitStage {
                 eval(cacheK[i], cacheV[i])
                 phase[1] += now() - t
                 let waitStart = DispatchTime.now().uptimeNanoseconds
-                let keepWarm = SplitStage.keepsWarm && !overlap  // the older rows' attention keeps it busy
-                let theirs = try soloKV ?? inbox.pop(idle: keepWarm ? { eval(matmul(warmer, warmer)) } : nil)
+                let theirs = try soloKV ?? inbox.pop(idle: SplitStage.keepsWarm ? { eval(matmul(warmer, warmer)) } : nil)
                 if solo { soloKV = theirs }
                 lastArrived = theirs.arrived
                 waited += DispatchTime.now().uptimeNanoseconds - waitStart
@@ -553,9 +529,7 @@ enum SplitStage {
                 eval(cacheK[i], cacheV[i])
                 phase[2] += now() - t
                 t = now()
-                let attended = overlap
-                    ? merge(older + attendLSE([qkv[0], cacheK[i][0..., rows ..< end], cacheV[i][0..., rows ..< end]]))[0]
-                    : attend([qkv[0], cacheK[i][0..., ..<end], cacheV[i][0..., ..<end]])[0]
+                let attended = attend([qkv[0], cacheK[i][0..., ..<end], cacheV[i][0..., ..<end]])[0]
                 value = post([value, w["modulation"]!, timeE0, attended, w["o_weight"]!, w["o_bias"]!,
                               camera[i], w["norm3_weight"]!, w["norm3_bias"]!, w["cross_q_weight"]!,
                               w["cross_q_bias"]!, w["cross_norm_q"]!, w["cross_o_weight"]!, w["cross_o_bias"]!,

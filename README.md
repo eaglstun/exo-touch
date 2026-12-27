@@ -42,7 +42,6 @@ USB-C cable, and your own Apple Developer team ID (Xcode > Settings > Accounts, 
 Membership page at developer.apple.com).
 
 ```sh
-mac/vendor_mlx_swift.sh            # once per checkout: fetches the patched MLX (see below)
 xcodegen generate
 
 export SPIKE_DEVICE=<ipad udid>    # from `xcrun devicectl list devices`; every mac/*.sh reads it
@@ -257,17 +256,18 @@ crawl. (The iPad is fine! Everything is fine!)
 
 ### Hiding the K/V exchange (a good idea that didn't help)
 
-When the Mac asks (pass meta `"overlap"`), each block queues attention over the cache's
-older rows (`asyncEval`) _before_ sending its K/V, so it runs while the Mac's K/V is in
-flight. Then it attends over this chunk's rows and merges the two by their log-sum-exp.
-That merge needs the patched MLX below.
+The iPad used to queue attention over the cache's older rows _before_ sending its K/V, so
+it ran while the Mac's K/V was in flight. Then it attended over this chunk's rows and
+merged the two by their log-sum-exp.
 
-- **Accuracy:** on the real block 0, the merged attention is 1.34e-3 from PyTorch
-  (1.24e-3 in one call), at 213.6 vs 210.1 ms eager. `SPIKE_MODE=lsecheck` checks the
-  merge on random data at the split's shapes.
 - **Speed:** no gain (19.62 vs 19.77 s per full-cache chunk). The critical path is the
   transfer both ways plus the rest of each block, not attention, so the iPad's waiting
   just turned into attention.
+- **So it's gone.** It needed a patched MLX, because MLX only hands over the log-sum-exp
+  while differentiating, and upstream declined to expose it (ml-explore/mlx#5124). The code
+  and the patches are in this repo's history, up to f3a8bc9.
+- **No Mac changes needed:** fastframes may still ask for it (pass meta `"overlap"`) and do
+  it on its own side. The frames are the same either way; the iPad ignores the request.
 - **Where the time goes:** the exchange is ~60-70 ms per block both ways, mostly bytes
   (the Mac's ~24 MB K/V frame at the link's 858 MB/s).
 - **Things tried:** frames now go out without copying the arrays (no change). With
@@ -281,67 +281,13 @@ Details in fastframes' MAC.md.
 
 ---
 
-## Under the hood: the patched MLX in `Vendor/`
+## Which MLX
 
-The app builds against a local copy of mlx-swift, not the package from GitHub:
-`project.yml` points `MLXSwift` at `Vendor/mlx-swift`, which git ignores.
+`project.yml` pins mlx-swift **0.33.0** (MLX 36969c0, v0.32.4). **Keep MLX on the commit exo
+runs.** The ring needs one protocol on every rank, and an iPad on a different MLX can't talk
+to the rest of the ring.
 
-Run `mac/vendor_mlx_swift.sh` once per checkout (it does nothing if `Vendor/mlx-swift`
-already exists). It clones mlx-swift **0.33.0** with its submodules (MLX 36969c0, v0.32.4,
-the commit exo runs; mlx-c v0.8.0) and applies `patches/mlx-swift-0.33.0-sdpa-lse.patch`.
-
-- Skip it, and `xcodegen`/`xcodebuild` can't find the package.
-- Use an unpatched copy, and the build fails on `scaledDotProductAttentionWithLSE`.
-
-### What the patch adds
-
-MLX's fused attention kernels (including the M5's NAX path) already compute each query
-row's log-sum-exp, but only hand it over while differentiating. The patch lets inference
-have it too, so SplitStage can attend over two sets of keys separately and merge them
-(section 5).
-
-| layer   | file                                                                                        | change                                                                                                                                                                                                                                                                                                                        |
-| ------- | ------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| MLX C++ | `Source/Cmlx/mlx/mlx/fast.{h,cpp}`                                                          | `fast::scaled_dot_product_attention_lse(q, k, v, scale)` returns `{output, lse}`; lse is `[B, heads, L_q, 1]` float32, natural log. The existing function becomes a thin wrapper over a shared implementation with a `want_lse` flag, so its behaviour is unchanged. Throws if no fused kernel fits the inputs (no fallback). |
-| mlx-c   | `Source/Cmlx/mlx-c/mlx/c/fast.{h,cpp}` and the two header copies in `Source/Cmlx/include*/` | `mlx_fast_scaled_dot_product_attention_lse(&res, &lse, q, k, v, scale, stream)`                                                                                                                                                                                                                                               |
-| Swift   | `Source/MLX/MLXFast.swift`                                                                  | `MLXFast.scaledDotProductAttentionWithLSE(queries:keys:values:scale:stream:) -> (output, lse)`                                                                                                                                                                                                                                |
-
-Unmasked attention only, which is all the split needs. `SPIKE_MODE=lsecheck` checks it on
-the device: attention merged from two parts against one call, eager, compiled and
-async-evaluated.
-
-### Changing the patch
-
-`Vendor/mlx-swift` is three git repos in a trench coat: mlx-swift plus its
-`Source/Cmlx/mlx` and `Source/Cmlx/mlx-c` submodules. Edit the files there, rebuild, then
-regenerate the patch from all three:
-
-```sh
-V=Vendor/mlx-swift
-{ git -C $V diff --ignore-submodules=all
-  git -C $V/Source/Cmlx/mlx diff --src-prefix=a/Source/Cmlx/mlx/ --dst-prefix=b/Source/Cmlx/mlx/
-  git -C $V/Source/Cmlx/mlx-c diff --src-prefix=a/Source/Cmlx/mlx-c/ --dst-prefix=b/Source/Cmlx/mlx-c/
-} > patches/mlx-swift-0.33.0-sdpa-lse.patch
-```
-
-Check that it applies to a fresh copy: `rm -rf Vendor/mlx-swift && mac/vendor_mlx_swift.sh`.
-(That `rm -rf` throws away your edits in `Vendor/`, so regenerate the patch first.)
-
-### Moving to a newer mlx-swift
-
-**Keep MLX on the commit exo runs.** The ring needs one protocol on every rank, and an
-iPad on a different MLX can't talk to the rest of the ring.
-
-1. Change the tag in `mac/vendor_mlx_swift.sh`.
-2. Apply the patch to the new copy and fix any rejects by hand.
-3. Save it as `patches/mlx-swift-<version>-sdpa-lse.patch` and update the script.
-
-☞ **0.33.1 is ready and waiting.** `patches/mlx-swift-0.33.1-sdpa-lse.patch` is already
-ported (MLX v0.32.5 added a `window_size` argument, so two hunks were redone by hand), and
-`SPIKE_MODE=lsecheck` passes on it. Switch the script to it once exo moves to MLX v0.32.5.
-That release also fixes the M5's `attention_nax_dsplit` compile failure (MLX #4903):
-`mac/run_nax_check.sh` fails 4 of 6 cases on 0.33.0 and passes all 6 on 0.33.1. Once
-you've moved, the head_dim-256 workaround in `LlamaShard.attend` can go.
-
-If upstream MLX ever exposes the log-sum-exp itself, drop the patch and point
-`project.yml` back at the GitHub package (`url:` and `exactVersion:`). A happy day.
+☞ **0.33.1 is next**, once exo moves to MLX v0.32.5. It fixes the M5's
+`attention_nax_dsplit` compile failure (MLX #4903): `mac/run_nax_check.sh` fails 4 of 6
+cases on 0.33.0 and passes all 6 on 0.33.1. Once you've moved, the head_dim-256 workaround
+in `LlamaShard.attend` can go.
